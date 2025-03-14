@@ -1261,6 +1261,14 @@ module = {
 };
 
 module = {
+  name = base64;
+  common = lib/gnulib/base64.c;
+  common = lib/base64.c;
+  cflags = '$(CFLAGS_POSIX) $(CFLAGS_GNULIB)';
+  cppflags = '$(CPPFLAGS_POSIX) $(CPPFLAGS_GNULIB)';
+};
+
+module = {
   name = afsplitter;
   common = disk/AFSplitter.c;
 };
@@ -1273,7 +1281,6 @@ module = {
 module = {
   name = luks2;
   common = disk/luks2.c;
-  common = lib/gnulib/base64.c;
   cflags = '$(CFLAGS_POSIX) $(CFLAGS_GNULIB)';
   cppflags = '$(CPPFLAGS_POSIX) $(CPPFLAGS_GNULIB) -I$(srcdir)/lib/json';
 };
