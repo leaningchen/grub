@@ -24,6 +24,8 @@
 #include <grub/misc.h>
 #include <grub/mm.h>
 #include <grub/key_protector.h>
+#include <grub/luks2.h>
+#include <base64.h>
 
 #include <tss2_buffer.h>
 #include <tss2_types.h>
@@ -33,6 +35,7 @@
 #include "tpm2_args.h"
 #include "tpm2.h"
 #include "tpm2key.h"
+#include "tpm2_luks2.h"
 
 GRUB_MOD_LICENSE ("GPLv3+");
 
@@ -40,7 +43,8 @@ typedef enum tpm2_protector_mode
 {
   TPM2_PROTECTOR_MODE_UNSET,
   TPM2_PROTECTOR_MODE_SRK,
-  TPM2_PROTECTOR_MODE_NV
+  TPM2_PROTECTOR_MODE_NV,
+  TPM2_PROTECTOR_MODE_LUKS2_TOKEN,
 } tpm2_protector_mode_t;
 
 typedef enum tpm2_protector_options
@@ -53,7 +57,10 @@ typedef enum tpm2_protector_options
   OPTION_KEYFILE,
   OPTION_SRK,
   OPTION_ASYMMETRIC,
-  OPTION_NVINDEX
+  OPTION_NVINDEX,
+  OPTION_DEVICE,
+  OPTION_KEYSLOT,
+  OPTION_TOKEN,
 } tpm2_protector_options_t;
 
 typedef struct tpm2_protector_context
@@ -69,6 +76,9 @@ typedef struct tpm2_protector_context
   const char *keyfile;
   TPM_HANDLE_t srk;
   TPM_HANDLE_t nv;
+  grub_int8_t keyslot_idx;
+  grub_int8_t token_idx;
+  grub_luks2_token_t token;
 } tpm2_protector_context_t;
 
 static const struct grub_arg_option tpm2_protector_init_cmd_options[] =
@@ -165,6 +175,30 @@ static const struct grub_arg_option tpm2_protector_init_cmd_options[] =
       .doc      =
 	N_("Required in NV Index mode, the NV handle to read which must "
 	   "readily exist on the TPM and which contains the key."),
+    },
+    {
+      .longarg  = "device",
+      .shortarg = 'd',
+      .flags    = 0,
+      .arg      = NULL,
+      .type     = ARG_TYPE_STRING,
+      .doc      = N_("Use this LUKS partition looking for token to use"),
+    },
+    {
+      .longarg  = "keyslot",
+      .shortarg = 'K',
+      .flags    = 0,
+      .arg      = NULL,
+      .type     = ARG_TYPE_INT,
+      .doc      = N_("Set the keyslot index to use in the LUKS partition"),
+    },
+    {
+      .longarg  = "token",
+      .shortarg = 't',
+      .flags    = 0,
+      .arg      = NULL,
+      .type     = ARG_TYPE_INT,
+      .doc      = N_("Set the token index to use in the LUKS partition"),
     },
     /* End of list */
     {0, 0, 0, 0, 0, 0}
@@ -1081,6 +1115,173 @@ tpm2_protector_cap_pcrs (const tpm2_protector_context_t *ctx)
   return GRUB_ERR_NONE;
 }
 
+static inline int
+hex2val (char hex)
+{
+  if ('0' <= hex && hex <= '9')
+    return hex - '0';
+  if ('a' <= hex && hex <= 'f')
+    return hex - 'a' + 10;
+  if ('A' <= hex && hex <= 'F')
+    return hex - 'A' + 10;
+  return -1;
+}
+
+static grub_err_t
+unhex_hash (const char *p, grub_size_t l, void **ret, grub_size_t *ret_len) {
+  char *buf = NULL;
+  grub_size_t buf_size;
+  char *z;
+  int r = GRUB_ERR_NONE;
+
+  if (p == NULL || l == 0 || ret == NULL || ret_len == NULL)
+    return GRUB_ERR_BAD_ARGUMENT;
+
+  if (l == GRUB_SIZE_MAX)
+    l = grub_strlen(p);
+
+  /* Note that the calculation of memory size is an upper boundary,
+     as we ignore whitespace while decoding */
+  buf_size = (l + 1) / 2 + 1;
+  buf = z = grub_malloc(buf_size);
+  if (!buf)
+          return GRUB_ERR_OUT_OF_MEMORY;
+
+  while (p[0] != 0)
+  {
+    int high, low;
+
+    /* Remove spaces before first hex character */
+    while (p[0] != 0 && grub_isspace (p[0]))
+      p++;
+
+    /* End of the string */
+    if (p[0] == 0)
+      break;
+
+    /* First hex character */
+    high = hex2val (*p++);
+
+    /* Remove spaces after first hex character */
+    while (p[0] != 0 && grub_isspace (p[0]))
+      p++;
+    if (p[0] == 0 || high < 0)
+    {
+      grub_error (GRUB_ERR_BAD_ARGUMENT, "invalid hex string");
+      goto on_failure;
+    }
+
+    /* Second hex character */
+    low = hex2val (*p++);
+    if (low < 0)
+    {
+      grub_error (GRUB_ERR_BAD_ARGUMENT, "invalid hex string");
+      goto on_failure;
+    }
+
+    *z++ = (high << 4) | low;
+  }
+
+  *z = 0;
+
+  *ret_len = (grub_size_t) (z - buf);
+  *ret = buf;
+
+  return r;
+
+on_failure:
+  grub_free(buf);
+  *ret = NULL;
+  *ret_len = 0;
+
+  return r;
+}
+
+static grub_err_t
+tpm2_protector_luks2_token_recover (const tpm2_protector_context_t *ctx,
+				 grub_uint8_t **key, grub_size_t *key_size)
+{
+  const char *base64_blob;
+  char *blob;
+  idx_t blob_size;
+  void *decrypted_key;
+  grub_size_t decrypted_key_size;
+  char *base64_encode;
+  grub_size_t base64_encode_size;
+
+  const char *hex_hash;
+  char *policy_hash;
+  grub_size_t policy_hash_size;
+
+  const char *base64_srk;
+  char *srk = NULL;
+  idx_t srk_size = 0;
+
+  grub_err_t ret = GRUB_ERR_NONE;
+
+  if (key == NULL || key_size == NULL)
+    return GRUB_ERR_BAD_ARGUMENT;
+
+  base64_blob = ctx->token.u.systemd_tpm2.base64_blob;
+  if(base64_decode_alloc(base64_blob, grub_strlen (base64_blob), &blob, &blob_size) == 0)
+    {
+      return grub_error (GRUB_ERR_BAD_ARGUMENT, N_("Can't decode base64 blob"));
+    }
+
+  hex_hash = ctx->token.u.systemd_tpm2.hex_policy_hash;
+  ret = unhex_hash(hex_hash, grub_strlen (hex_hash), (void*)&policy_hash, &policy_hash_size);
+  if(ret != GRUB_ERR_NONE)
+    {
+      ret = grub_error (GRUB_ERR_BAD_ARGUMENT, N_("Can't unhex policy hash"));
+      goto exit1;
+    }
+
+  base64_srk = ctx->token.u.systemd_tpm2.base64_srk;
+  if (base64_srk != NULL)
+    {
+      if(base64_decode_alloc(base64_srk, grub_strlen (base64_srk), &srk, &srk_size) == 0)
+        {
+          return grub_error (GRUB_ERR_BAD_ARGUMENT, N_("Can't decode base64 srk"));
+        }
+    }
+
+  ret = tpm2_luks2_acquire_luks2_key(
+    ctx->token.u.systemd_tpm2.pcr_mask,
+    ctx->token.u.systemd_tpm2.pcr_bank,
+    ctx->token.u.systemd_tpm2.primary_alg,
+    blob,
+    blob_size,
+    policy_hash,
+    policy_hash_size,
+    srk,
+    srk_size,
+    &decrypted_key,
+    &decrypted_key_size);
+
+  if (ret != GRUB_ERR_NONE)
+    goto exit2;
+
+  /* Before using this key as passphrase we base64 encode it, for compat with homed */
+  base64_encode_size = base64_encode_alloc(decrypted_key, decrypted_key_size, &base64_encode);
+  if (base64_encode_size <= 0)
+  {
+    return grub_error (GRUB_ERR_BAD_ARGUMENT, N_("Can't encode passphrase"));
+    goto exit3;
+  }
+
+  *key = (grub_uint8_t *) base64_encode;
+  *key_size = grub_strlen(base64_encode);
+
+exit3:
+  grub_free(decrypted_key);
+exit2:
+  grub_free(policy_hash);
+exit1:
+  grub_free(blob);
+
+  return ret;
+}
+
 static grub_err_t
 tpm2_protector_recover (const tpm2_protector_context_t *ctx,
 			grub_uint8_t **key, grub_size_t *key_size)
@@ -1094,6 +1295,9 @@ tpm2_protector_recover (const tpm2_protector_context_t *ctx,
       break;
     case TPM2_PROTECTOR_MODE_NV:
       err = tpm2_protector_nv_recover (ctx, key, key_size);
+      break;
+    case TPM2_PROTECTOR_MODE_LUKS2_TOKEN:
+      err = tpm2_protector_luks2_token_recover (ctx, key, key_size);
       break;
     default:
       err = grub_error (GRUB_ERR_BAD_ARGUMENT, N_("Unknown Mode"));
@@ -1208,17 +1412,67 @@ tpm2_protector_parse_mode (const char *value, tpm2_protector_mode_t *mode)
 }
 
 static grub_err_t
+tpm2_protector_parse_device (const char *value, const char **file)
+{
+  if (grub_strlen (value) == 0)
+    return GRUB_ERR_BAD_ARGUMENT;
+
+  *file = value;
+
+  return GRUB_ERR_NONE;
+}
+
+static void
+luks2_iterate_fct(grub_luks2_keyslot_t *k,
+                  grub_luks2_digest_t *d __attribute__ ((unused)),
+                  grub_luks2_segment_t *s __attribute__ ((unused)),
+                  grub_luks2_token_t *t)
+{
+  if (tpm2_protector_ctx.keyslot_idx >= 0 && k->idx != (grub_uint64_t)tpm2_protector_ctx.keyslot_idx)
+    return;
+  if (tpm2_protector_ctx.token_idx >= 0 && t->idx != (grub_uint64_t)tpm2_protector_ctx.token_idx)
+    return;
+
+  if (tpm2_protector_ctx.token.type != LUKS2_TOKEN_TYPE_NONE)
+    {
+      grub_printf ("systemd-tpm2 already set: multiple keyslots matched. Ignoring the token %ld\n", t->idx);
+      return;
+    }
+
+  grub_memcpy (&tpm2_protector_ctx.token, t, sizeof(grub_luks2_token_t));
+  if (tpm2_protector_ctx.token.type == LUKS2_TOKEN_TYPE_SYSTEMD_TPM2)
+    {
+      tpm2_protector_ctx.token.u.systemd_tpm2.base64_blob =
+        grub_strdup (tpm2_protector_ctx.token.u.systemd_tpm2.base64_blob);
+      tpm2_protector_ctx.token.u.systemd_tpm2.hex_policy_hash =
+        grub_strdup (tpm2_protector_ctx.token.u.systemd_tpm2.hex_policy_hash);
+      if (tpm2_protector_ctx.token.u.systemd_tpm2.base64_srk != NULL)
+        tpm2_protector_ctx.token.u.systemd_tpm2.base64_srk =
+          grub_strdup (tpm2_protector_ctx.token.u.systemd_tpm2.base64_srk);
+    }
+}
+
+static grub_err_t
 tpm2_protector_init_cmd_handler (grub_extcmd_context_t ctxt, int argc,
 				 char **args __attribute__ ((unused)))
 {
   struct grub_arg_list *state = ctxt->state;
+  const char *device = NULL;
   grub_err_t err;
 
   if (argc)
     return grub_error (GRUB_ERR_BAD_ARGUMENT, N_("the TPM2 key protector does not accept any non-option arguments (i.e., like -o and/or --option only)"));
 
   grub_free ((void *) tpm2_protector_ctx.keyfile);
+  if (tpm2_protector_ctx.token.type == LUKS2_TOKEN_TYPE_SYSTEMD_TPM2)
+    {
+      grub_free ((void *) tpm2_protector_ctx.token.u.systemd_tpm2.base64_blob);
+      grub_free ((void *) tpm2_protector_ctx.token.u.systemd_tpm2.hex_policy_hash);
+      grub_free ((void *) tpm2_protector_ctx.token.u.systemd_tpm2.base64_srk);
+    }
   grub_memset (&tpm2_protector_ctx, 0, sizeof (tpm2_protector_ctx));
+  tpm2_protector_ctx.keyslot_idx = -1;
+  tpm2_protector_ctx.token_idx = -1;
 
   if (state[OPTION_MODE].set)  /* mode */
     {
@@ -1293,9 +1547,44 @@ tpm2_protector_init_cmd_handler (grub_extcmd_context_t ctxt, int argc,
 	return err;
     }
 
+  if (state[OPTION_DEVICE].set)  /* device */
+    {
+      err = tpm2_protector_parse_device (state[OPTION_DEVICE].arg, &device);
+      if (err != GRUB_ERR_NONE)
+        return err;
+    }
+
+  if (state[OPTION_KEYSLOT].set)
+    {
+      tpm2_protector_ctx.keyslot_idx = grub_strtol (state[OPTION_KEYSLOT].arg, 0, 10);
+    }
+
+  if (state[OPTION_TOKEN].set)
+    {
+      tpm2_protector_ctx.token_idx = grub_strtol (state[OPTION_TOKEN].arg, 0, 10);
+    }
+
   err = tpm2_protector_check_args (&tpm2_protector_ctx);
 
-  /* This command only initializes the protector, so nothing else to do. */
+  if (device != NULL)
+    {
+      /* Open disk. */
+      grub_disk_t disk = grub_disk_open (device);
+      if (! disk)
+        {
+          err =  grub_error (GRUB_ERR_BAD_ARGUMENT, N_("systemd_tpm2_key_protector_init: can't open device %s"), device);
+          return err;
+        }
+
+      luks2_iterate_keyslot(disk, LUKS2_ITERATE_FLAGS_WITH_TOKEN, luks2_iterate_fct);
+
+      if (tpm2_protector_ctx.token.type != LUKS2_TOKEN_TYPE_SYSTEMD_TPM2)
+        err =  grub_error (GRUB_ERR_BAD_ARGUMENT, N_("systemd_tpm2_key_protector_init: no systemd-tpm2 token found on %s"), device);
+      else
+        tpm2_protector_ctx.mode = TPM2_PROTECTOR_MODE_LUKS2_TOKEN;
+
+      grub_disk_close(disk);
+    }
 
   return err;
 }
@@ -1308,7 +1597,15 @@ tpm2_protector_clear_cmd_handler (grub_extcmd_context_t ctxt __attribute__ ((unu
     return grub_error (GRUB_ERR_BAD_ARGUMENT, N_("tpm2_key_protector_clear accepts no arguments"));
 
   grub_free ((void *) tpm2_protector_ctx.keyfile);
+  if (tpm2_protector_ctx.token.type == LUKS2_TOKEN_TYPE_SYSTEMD_TPM2)
+    {
+      grub_free ((void *) tpm2_protector_ctx.token.u.systemd_tpm2.base64_blob);
+      grub_free ((void *) tpm2_protector_ctx.token.u.systemd_tpm2.hex_policy_hash);
+      grub_free ((void *) tpm2_protector_ctx.token.u.systemd_tpm2.base64_srk);
+    }
   grub_memset (&tpm2_protector_ctx, 0, sizeof (tpm2_protector_ctx));
+  tpm2_protector_ctx.keyslot_idx = -1;
+  tpm2_protector_ctx.token_idx = -1;
 
   return GRUB_ERR_NONE;
 }
@@ -1377,6 +1674,12 @@ GRUB_MOD_INIT (tpm2_key_protector)
 GRUB_MOD_FINI (tpm2_key_protector)
 {
   grub_free ((void *) tpm2_protector_ctx.keyfile);
+  if (tpm2_protector_ctx.token.type == LUKS2_TOKEN_TYPE_SYSTEMD_TPM2)
+    {
+      grub_free ((void *) tpm2_protector_ctx.token.u.systemd_tpm2.base64_blob);
+      grub_free ((void *) tpm2_protector_ctx.token.u.systemd_tpm2.hex_policy_hash);
+      grub_free ((void *) tpm2_protector_ctx.token.u.systemd_tpm2.base64_srk);
+    }
 
   grub_key_protector_unregister (&tpm2_key_protector);
   grub_unregister_extcmd (tpm2_protector_clear_cmd);
