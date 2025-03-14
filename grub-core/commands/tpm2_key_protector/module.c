@@ -429,10 +429,12 @@ tpm2_protector_load_key (const tpm2_protector_context_t *ctx,
     {
       .type = TPM_ALG_ECC,
       .detail.ecc_curve = TPM_ECC_NIST_P256,
+      .noDA = true,
     },
     {
       .type = TPM_ALG_RSA,
       .detail.rsa_bits = 2048,
+      .noDA = true,
     },
     {
       .type = TPM_ALG_ERROR,
@@ -877,6 +879,7 @@ tpm2_protector_key_from_buffer (const tpm2_protector_context_t *ctx,
 	  ctx_w = (tpm2_protector_context_t *)ctx;
 	  ctx_w->srk_type.type = TPM_ALG_RSA;
 	  ctx_w->srk_type.detail.rsa_bits = 2048;
+	  ctx_w->srk_type.noDA = true;
 	}
     }
   else
@@ -1172,6 +1175,7 @@ tpm2_protector_check_args (tpm2_protector_context_t *ctx)
     {
       ctx->srk_type.type = TPM_ALG_ECC;
       ctx->srk_type.detail.ecc_curve = TPM_ECC_NIST_P256;
+      ctx->srk_type.noDA = true;
     }
 
   return GRUB_ERR_NONE;

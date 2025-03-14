@@ -1227,6 +1227,7 @@ protect_tpm2_args_verify (protect_args_t *args)
 	{
 	  args->srk_type.type = TPM_ALG_ECC;
 	  args->srk_type.detail.ecc_curve = TPM_ECC_NIST_P256;
+	  args->srk_type.noDA = true;
 	}
 
       if (args->tpm2_bank == TPM_ALG_ERROR)

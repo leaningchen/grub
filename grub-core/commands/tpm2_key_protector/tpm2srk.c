@@ -69,7 +69,7 @@ tpm2_protector_srk_get (const grub_srk_type_t srk_type,
   inPublic.publicArea.objectAttributes.fixedTPM = 1;
   inPublic.publicArea.objectAttributes.fixedParent = 1;
   inPublic.publicArea.objectAttributes.sensitiveDataOrigin = 1;
-  inPublic.publicArea.objectAttributes.noDA = 1;
+  inPublic.publicArea.objectAttributes.noDA = srk_type.noDA;
 
   if (srk_type.type == TPM_ALG_RSA)
     {

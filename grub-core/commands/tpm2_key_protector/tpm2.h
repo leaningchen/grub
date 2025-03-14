@@ -40,6 +40,7 @@ struct grub_srk_type
     TPM_KEY_BITS_t rsa_bits;
     TPM_ECC_CURVE_t ecc_curve;
   } detail;
+  bool noDA;
 };
 typedef struct grub_srk_type grub_srk_type_t;
 
