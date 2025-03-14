@@ -21,18 +21,7 @@
 #define GRUB_TPM2_INTERNAL_ARGS_HEADER 1
 
 #include <grub/err.h>
-
-#include "tpm2.h"
-
-struct grub_srk_type
-{
-  TPMI_ALG_PUBLIC_t type;
-  union {
-    TPM_KEY_BITS_t rsa_bits;
-    TPM_ECC_CURVE_t ecc_curve;
-  } detail;
-};
-typedef struct grub_srk_type grub_srk_type_t;
+#include "tpm2srk.h"
 
 extern grub_err_t
 grub_tpm2_protector_parse_pcrs (char *value, grub_uint8_t *pcrs, grub_uint8_t *pcr_count);

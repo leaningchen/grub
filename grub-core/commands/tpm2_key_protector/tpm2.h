@@ -33,4 +33,14 @@ struct tpm2_sealed_key {
 };
 typedef struct tpm2_sealed_key tpm2_sealed_key_t;
 
+struct grub_srk_type
+{
+  TPMI_ALG_PUBLIC_t type;
+  union {
+    TPM_KEY_BITS_t rsa_bits;
+    TPM_ECC_CURVE_t ecc_curve;
+  } detail;
+};
+typedef struct grub_srk_type grub_srk_type_t;
+
 #endif /* ! GRUB_TPM2_TPM2_HEADER */
