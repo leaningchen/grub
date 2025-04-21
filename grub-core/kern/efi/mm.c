@@ -677,6 +677,10 @@ grub_efi_mm_add_regions (grub_size_t required_bytes, unsigned int flags)
      from smaller regions.  */
   sort_memory_map (filtered_memory_map, desc_size, filtered_memory_map_end);
 
+#if defined (__riscv)
+  flags |= GRUB_MM_ADD_REGION_IN_RANGE;
+#endif
+
   /* Allocate memory regions for GRUB's memory management.  */
   err = add_memory_regions (filtered_memory_map, desc_size,
 			    filtered_memory_map_end,
