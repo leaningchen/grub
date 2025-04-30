@@ -1194,7 +1194,6 @@ module = {
 
 module = {
   name = tpm;
-  common = commands/tpm.c;
   ieee1275 = commands/ieee1275/ibmvtpm.c;
   enable = powerpc_ieee1275;
 };
@@ -2672,7 +2671,6 @@ module = {
 
 module = {
   name = tpm;
-  common = commands/tpm.c;
   efi = commands/efi/tpm.c;
   enable = efi;
 };
