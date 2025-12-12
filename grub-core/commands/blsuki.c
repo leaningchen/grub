@@ -106,6 +106,7 @@ struct read_entry_info
   const char *dirname;
   enum blsuki_cmd_type cmd_type;
   grub_file_t file;
+  bool entry_found;
 };
 
 struct find_entry_info
@@ -635,7 +636,10 @@ blsuki_read_entry (const char *filename,
 #endif
 
   if (err == GRUB_ERR_NONE)
-    blsuki_add_entry (entry);
+    {
+      blsuki_add_entry (entry);
+      info->entry_found = true;
+    }
   else
     grub_free (entry);
 
@@ -1200,6 +1204,7 @@ blsuki_find_entry (struct find_entry_info *info, bool enable_fallback, enum blsu
       dir_fs = info->fs;
       read_entry_info.devid = info->devid;
       read_entry_info.cmd_type = cmd_type;
+      read_entry_info.entry_found = false;
 
       r = dir_fs->fs_dir (dir_dev, read_entry_info.dirname, blsuki_read_entry,
 			  &read_entry_info);
@@ -1215,7 +1220,7 @@ blsuki_find_entry (struct find_entry_info *info, bool enable_fallback, enum blsu
        * can find the files there. If we can't find UKI entries, fallback to
        * "/EFI/Linux" on the EFI system partition.
        */
-      if (entries == NULL && fallback == false && enable_fallback == true)
+      if ( read_entry_info.entry_found == false && fallback == false && enable_fallback == true)
 	{
 	  if (cmd_type == BLSUKI_BLS_CMD)
 	    cmd_dir = GRUB_BLS_CONFIG_PATH;
