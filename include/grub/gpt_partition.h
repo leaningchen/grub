@@ -41,6 +41,13 @@
 	{ 0x85, 0xD2, 0xE1, 0xE9, 0x04, 0x34, 0xCF, 0xB3 }	\
   }
 
+#define GRUB_GPT_PARTITION_TYPE_XBOOTLDR \
+  { grub_cpu_to_le32_compile_time (0xbc13c2ffU),\
+      grub_cpu_to_le16_compile_time (0x59e6), \
+      grub_cpu_to_le16_compile_time (0x4262),	       \
+	{ 0xa3, 0x52, 0xb2, 0x75, 0xfd, 0x6f, 0x71, 0x72 }	\
+  }
+
 struct grub_gpt_header
 {
   grub_uint8_t magic[8];
