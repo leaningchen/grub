@@ -169,7 +169,7 @@ void *
 grub_efi_allocate_any_pages (grub_efi_uintn_t pages)
 {
   return grub_efi_allocate_pages_real (GRUB_EFI_MAX_USABLE_ADDRESS,
-				       pages, GRUB_EFI_ALLOCATE_MAX_ADDRESS,
+				       pages, GRUB_EFI_ALLOCATE_ANY_PAGES,
 				       GRUB_EFI_LOADER_DATA);
 }
 
