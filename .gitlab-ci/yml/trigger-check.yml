@@ -6,8 +6,7 @@ trigger-x86_64-efi-check:
   trigger:
     include: '.gitlab-ci/yml/check.yml'
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
 
 trigger-aarch64-linux-gnu-efi-check:
   stage: check
@@ -17,5 +16,4 @@ trigger-aarch64-linux-gnu-efi-check:
   trigger:
     include: '.gitlab-ci/yml/check.yml'
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
