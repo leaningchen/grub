@@ -2035,6 +2035,11 @@ main (int argc, char *argv[])
     }
 
   {
+    /*
+     * The ext2 will match for ext2/3/4, it's fine that ext2 which has no
+     * journal is on the list because grub_install_sync_fs_journal() will
+     * always return success on unsupported filesystems.
+     */
     const char *journaled_fs[] = {"xfs", "ext2", NULL};
     int i;
 
