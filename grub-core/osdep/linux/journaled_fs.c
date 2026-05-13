@@ -21,28 +21,54 @@
 #include <sys/ioctl.h>
 #include <errno.h>
 #include <grub/util/install.h>
+#include <grub/emu/misc.h>
+#include <string.h>
 
 int
 grub_install_sync_fs_journal (const char *path)
 {
-  int fd, ret;
+  int fd;
+  int ret;
+  int need_retry = 0;
 
   fd = open (path, O_RDONLY);
-
   if (fd == -1)
     return 1;
 
-  if (ioctl (fd, FIFREEZE, 0) == 0)
-    {
-      ioctl(fd, FITHAW, 0);
-      ret = 1;
-    }
-  else if (errno == EOPNOTSUPP)
-    ret = 1;
-  else
-    ret = 0;
+  do {
+    ret = ioctl (fd, FIFREEZE, 0);
+  } while (ret == -1 && errno == EINTR);
 
+  if (ret < 0)
+    {
+      switch (errno)
+	{
+	case EBUSY:
+	  need_retry = 1;
+	  break;
+	case EOPNOTSUPP:
+	case ENOSYS:
+	case EPERM:
+	  break;
+	default:
+	  grub_util_warn ("Couldn't fsfreeze for %s: %s",
+			  path,
+			  strerror (errno));
+	  break;
+	}
+
+      goto finish;
+    }
+
+  do {
+    ret = ioctl (fd, FITHAW, 0);
+  } while (ret == -1 && errno == EINTR);
+
+  if (ret < 0)
+    grub_util_warn ("Couldn't unfreeze for %s: %s", path, strerror (errno));
+
+ finish:
   close (fd);
-  return ret;
+  return (need_retry ? 0 : 1);
 }
 
