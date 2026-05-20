@@ -4312,6 +4312,7 @@ Modules can be loaded via the @command{insmod} (@pxref{insmod}) command.
 * sfs_module::
 * shift_test_module::
 * signature_test_module::
+* slaunch_module::
 * sleep_module::
 * sleep_test_module::
 * smbios_module::
@@ -4331,6 +4332,7 @@ Modules can be loaded via the @command{insmod} (@pxref{insmod}) command.
 * tga_module::
 * time_module::
 * tpm_module::
+* tpm_verifier_module::
 * tr_module::
 * trig_module::
 * true_module::
@@ -5921,6 +5923,11 @@ operations in GRUB.
 This module is intended for performing a functional test of the digital
 signature verification functions in GRUB.
 
+@node slaunch_module
+@section slaunch
+This module provides support for Secure Launch boot in a form of three commands:
+@command{slaunch}, @command{slaunch_module} and @command{slaunch_state}.
+
 @node sleep_module
 @section sleep
 This module provides support for the @command{sleep} command to wait a specified
@@ -6023,6 +6030,12 @@ time taken by a given command and output it to the terminal.
 
 @node tpm_module
 @section tpm
+This module provides support for interacting with a Trusted Platform Module
+(TPM) on x86 systems through TIS and CRB. It also provides @command{tpm_type}
+command which shows TPM version and interface type.
+
+@node tpm_verifier_module
+@section tpm_verifier
 This module provides support for interacting with a Trusted Platform Module
 (TPM) with GRUB to perform Measured Boot. @xref{Measured Boot} for more
 information.
@@ -9222,6 +9235,9 @@ GRUB shell may provide more information on parameters and usage.
 @item @command{read_dword} - Read 32-bit value from ADDR.
 @item @command{read_word} - Read 16-bit value from ADDR.
 @item @command{setpci} - Manipulate PCI devices.
+@item @command{slaunch} - Enable secure launcher.
+@item @command{slaunch_module} - Load secure launcher module from file.
+@item @command{slaunch_state} - Display secure launcher state.
 @item @command{suspend} - Return to IEEE1275 prompt.
 @item @command{syslinux_configfile} - Execute syslinux config in new context
 @item @command{syslinux_source} - Execute syslinux config in same context
@@ -9230,6 +9246,7 @@ GRUB shell may provide more information on parameters and usage.
 @item @command{testspeed} - Test file read speed.
 @item @command{tgatest} - Tests loading of TGA bitmap.
 @item @command{time} - Measure time used by COMMAND
+@item @command{tpm_type} - Show TPM version and interface type.
 @item @command{tr} - Translate SET1 characters to SET2 in STRING.
 @item @command{usb} - Test USB support.
 @item @command{vbeinfo} - List available video modes. If resolution is given show only modes matching it.
@@ -9737,10 +9754,10 @@ additional downstream entries from @option{--with-sbat-file}.
 @node Measured Boot
 @section Measuring boot components
 
-If the tpm module is loaded and the platform has a Trusted Platform Module
-installed, GRUB will log each command executed and each file loaded into the
-TPM event log and extend the PCR values in the TPM correspondingly. All events
-will be logged into the PCR described below with a type of EV_IPL and an
+If the tpm_verifier module is loaded and the platform has a Trusted Platform
+Module installed, GRUB will log each command executed and each file loaded into
+the TPM event log and extend the PCR values in the TPM correspondingly. All
+events will be logged into the PCR described below with a type of EV_IPL and an
 event description as described below.
 
 @multitable @columnfractions 0.3 0.1 0.6
@@ -9765,9 +9782,10 @@ corresponding to the filename.
 
 GRUB will not measure its own @file{core.img} - it is expected that firmware
 will carry this out. GRUB will also not perform any measurements until the
-tpm module is loaded. As such it is recommended that the tpm module be built
-into @file{core.img} in order to avoid a potential gap in measurement between
-@file{core.img} being loaded and the tpm module being loaded.
+tpm_verifier module is loaded. As such it is recommended that the tpm_verifier
+module be built into @file{core.img} in order to avoid a potential gap in
+measurement between @file{core.img} being loaded and the tpm_verifier module
+being loaded.
 
 Measured boot is currently only supported on EFI and IBM IEEE1275 PowerPC
 platforms.

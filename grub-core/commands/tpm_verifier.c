@@ -29,6 +29,13 @@
 
 GRUB_MOD_LICENSE ("GPLv3+");
 
+grub_err_t
+grub_tpm_measure (unsigned char *buf, grub_size_t size, grub_uint8_t pcr,
+		  const char *description)
+{
+  return grub_tpm_log_event (buf, size, pcr, description);
+}
+
 static grub_err_t
 grub_tpm_verify_init (grub_file_t io,
 		      enum grub_file_type type __attribute__ ((unused)),
@@ -36,29 +43,14 @@ grub_tpm_verify_init (grub_file_t io,
 {
   *context = io->name;
   *flags |= GRUB_VERIFY_FLAGS_SINGLE_CHUNK;
-
-  /*
-   * The loopback image is mapped as a disk allowing it to function like
-   * a block device. However, we measure files read from the block device
-   * not the device itself. For example, we don't measure block devices like
-   * hd0 disk directly. This process is crucial to prevent out-of-memory
-   * errors as loopback images are inherently large.
-   */
-  if ((type & GRUB_FILE_TYPE_MASK) == GRUB_FILE_TYPE_LOOPBACK)
-    *flags = GRUB_VERIFY_FLAGS_SKIP_VERIFICATION;
   return GRUB_ERR_NONE;
 }
 
 static grub_err_t
 grub_tpm_verify_write (void *context, void *buf, grub_size_t size)
 {
-  grub_err_t status = grub_tpm_measure (buf, size, GRUB_BINARY_PCR, context);
-
-  if (status == GRUB_ERR_NONE)
-    return GRUB_ERR_NONE;
-
-  grub_dprintf ("tpm", "Measuring buffer failed: %d\n", status);
-  return grub_is_tpm_fail_fatal () ? status : GRUB_ERR_NONE;
+  grub_tpm_measure (buf, size, GRUB_BINARY_PCR, context);
+  return GRUB_ERR_NONE;
 }
 
 static grub_err_t
@@ -66,7 +58,6 @@ grub_tpm_verify_string (char *str, enum grub_verify_string_type type)
 {
   const char *prefix = NULL;
   char *description;
-  grub_err_t status;
 
   switch (type)
     {
@@ -82,44 +73,30 @@ grub_tpm_verify_string (char *str, enum grub_verify_string_type type)
     }
   description = grub_malloc (grub_strlen (str) + grub_strlen (prefix) + 1);
   if (!description)
-    return grub_errno;
+    return GRUB_ERR_NONE;
   grub_memcpy (description, prefix, grub_strlen (prefix));
   grub_memcpy (description + grub_strlen (prefix), str,
 	       grub_strlen (str) + 1);
-  status =
-    grub_tpm_measure ((unsigned char *) str, grub_strlen (str),
-		      GRUB_STRING_PCR, description);
-  grub_free (description);
-  if (status == GRUB_ERR_NONE)
-    return GRUB_ERR_NONE;
 
-  grub_dprintf ("tpm", "Measuring string %s failed: %d\n", str, status);
-  return grub_is_tpm_fail_fatal () ? status : GRUB_ERR_NONE;
+  grub_tpm_measure ((unsigned char *) str, grub_strlen (str), GRUB_STRING_PCR,
+                    description);
+  grub_free (description);
+  return GRUB_ERR_NONE;
 }
 
 struct grub_file_verifier grub_tpm_verifier = {
-  .name = "tpm",
+  .name = "tpm_verifier",
   .init = grub_tpm_verify_init,
   .write = grub_tpm_verify_write,
   .verify_string = grub_tpm_verify_string,
 };
 
-GRUB_MOD_INIT (tpm)
+GRUB_MOD_INIT (tpm_verifier)
 {
-  /*
-   * Even though this now calls ibmvtpm's grub_tpm_present() from GRUB_MOD_INIT(),
-   * it does seem to call it late enough in the initialization sequence so
-   * that whatever discovered "device nodes" before this GRUB_MOD_INIT() is
-   * called, enables the ibmvtpm driver to see the device nodes.
-   */
-  if (!grub_tpm_present())
-    return;
   grub_verifier_register (&grub_tpm_verifier);
 }
 
-GRUB_MOD_FINI (tpm)
+GRUB_MOD_FINI (tpm_verifier)
 {
-  if (!grub_tpm_present())
-    return;
   grub_verifier_unregister (&grub_tpm_verifier);
 }
