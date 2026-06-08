@@ -202,6 +202,14 @@ grub_Tss2_MU_TPM2B_NV_PUBLIC_Marshal (grub_tpm2_buffer_t buffer,
 				      const TPM2B_NV_PUBLIC_t *p);
 
 extern void
+grub_Tss2_MU_TPM2B_ENCRYPTED_SECRET_Unmarshal (grub_tpm2_buffer_t buffer,
+					   TPM2B_ENCRYPTED_SECRET_t *encrypted_secret);
+
+extern void
+grub_Tss2_MU_TPMT_SYM_DEF_Unmarshal (grub_tpm2_buffer_t buffer,
+					   TPMT_SYM_DEF_t *p);
+
+extern void
 grub_Tss2_MU_TPMS_AUTH_RESPONSE_Unmarshal (grub_tpm2_buffer_t buffer,
 					   TPMS_AUTH_RESPONSE_t *p);
 

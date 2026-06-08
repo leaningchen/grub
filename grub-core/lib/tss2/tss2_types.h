@@ -408,4 +408,26 @@ typedef TPM_HANDLE_t TPMI_RH_PROVISION_t;
 /* TPMI_RH_PROVISION_t Type */
 typedef TPM_HANDLE_t TPMI_DH_PERSISTENT_t;
 
+typedef grub_uint32_t TPM_IESYSC_RESOURCE_TYPE_t;
+
+typedef grub_uint32_t TPM_IESYSC_RESOURCE_TYPE_CONSTANT_t;
+#define TPM_IESYSC_KEY_RSRC                1    /**< Tag for key resource */
+#define TPM_IESYSC_NV_RSRC                 2    /**< Tag for NV Ram resource */
+#define TPM_IESYSC_SESSION_RSRC            3    /**< Tag for session resources */
+#define TPM_IESYSC_DEGRADED_SESSION_RSRC   4    /**< Tag for degraded session resources */
+#define TPM_IESYSC_WITHOUT_MISC_RSRC       0    /**< Tag for other resources, e.g. PCR register, hierarchies */
+
+typedef grub_uint32_t TPM_IESYSC_PARAM_ENCRYPT_t;
+#define TPM_ENCRYPT                        1    /**< Parameter encryption by TPM */
+#define TPM_NO_ENCRYPT                     0    /**< No parameter encryption by TPM */
+
+typedef grub_uint32_t TPM_IESYSC_PARAM_DECRYPT_t;
+#define TPM_DECRYPT                        1    /**< Parameter decryption by TPM */
+#define TPM_NO_DECRYPT                     0    /**< No parameter decryption by TPM */
+
+typedef grub_uint32_t TPM_IESYSC_TYPE_POLICY_AUTH_t;
+#define TPM_POLICY_PASSWORD                2    /**< Marker to include auth value of the authorized object */
+#define TPM_POLICY_AUTH                    1    /**< Marker to include the auth value in the HMAC key */
+#define TPM_NO_POLICY_AUTH                 0    /**< no special handling */
+
 #endif /* ! GRUB_TPM2_INTERNAL_TYPES_HEADER */

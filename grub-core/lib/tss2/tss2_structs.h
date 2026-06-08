@@ -837,4 +837,45 @@ struct TPMT_TK_VERIFIED {
 };
 typedef struct TPMT_TK_VERIFIED TPMT_TK_VERIFIED_t;
 
+
+/** Type for representing TPM-Session
+ */
+struct TPM_IESYS_SESSION {
+  TPM2B_NAME_t                             bound_entity;    /**< Entity to which the session is bound */
+  TPM2B_ENCRYPTED_SECRET_t                encryptedSalt;    /**< Encrypted salt which can be provided by application */
+  TPM2B_DATA_t                                     salt;    /**< Salt computed if no encrypted salt is provided */
+  TPMT_SYM_DEF_t                              symmetric;    /**< Algorithm selection for parameter encryption */
+  TPMI_ALG_HASH_t                              authHash;    /**< Hashalg used for authorization */
+  TPM2B_DIGEST_t                             sessionKey;    /**< sessionKey used for KDFa to compute symKey */
+  TPM_SE_t                                  sessionType;    /**< Type of the session (HMAC, Policy) */
+  TPMA_SESSION_t                      sessionAttributes;    /**< Flags which define the session behaviour */
+  TPMA_SESSION_t                  origSessionAttributes;    /**< Copy of flags which define the session behaviour */
+  TPM2B_NONCE_t                             nonceCaller;    /**< Nonce computed by the ESAPI for every session call */
+  TPM2B_NONCE_t                                nonceTPM;    /**< Nonce which is returned by the TPM for every session call */
+  TPM_IESYSC_PARAM_ENCRYPT_t                    encrypt;    /**< Indicate parameter encryption by the TPM */
+  TPM_IESYSC_PARAM_DECRYPT_t                    decrypt;    /**< Indicate parameter decryption by the TPM */
+  TPM_IESYSC_TYPE_POLICY_AUTH_t     type_policy_session;    /**< Field to store markers for policy sessions */
+  grub_uint16_t                        sizeSessionValue;    /**< Size of sessionKey plus optionally authValue */
+  char               sessionValue [2*sizeof(TPMU_HA_t)];    /**< sessionKey || AuthValue */
+  grub_uint16_t                           sizeHmacValue;    /**< Size of sessionKey plus optionally authValue */
+};
+typedef struct TPM_IESYS_SESSION TPM_IESYS_SESSION_t;
+
+union TPM_IESYS_RSRC_UNION {
+  TPM2B_PUBLIC_t                           rsrc_key_pub;    /**< Public info for key objects */
+  TPM2B_NV_PUBLIC_t                         rsrc_nv_pub;    /**< Public info for NV ram objects */
+  TPM_IESYS_SESSION_t                      rsrc_session;    /**< Internal esapi session information */
+  TPMS_EMPTY_t                               rsrc_empty;    /**< no specialized date for resource */
+};
+typedef union TPM_IESYS_RSRC_UNION TPM_IESYS_RSRC_UNION_t;
+
+struct TPM_IESYS_RESOURCE {
+  TPM_HANDLE_t                                   handle;    /**< Handle used by TPM */
+  TPM2B_NAME_t                                     name;    /**< TPM name of the object */
+  TPM_IESYSC_RESOURCE_TYPE_t                   rsrcType;    /**< Selector for resource type */
+  TPM_IESYS_RSRC_UNION_t                           misc;    /**< Resource specific information */
+} ;
+
+typedef struct TPM_IESYS_RESOURCE TPM_IESYS_RESOURCE_t;
+
 #endif /* ! GRUB_TPM2_INTERNAL_STRUCTS_HEADER */

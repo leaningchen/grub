@@ -534,18 +534,10 @@ protect_tpm2_get_policy_digest (protect_args_t *args, TPM2B_DIGEST_t *digest)
 static grub_err_t
 protect_tpm2_get_srk (protect_args_t *args, TPM_HANDLE_t *srk)
 {
+  grub_err_t ret;
   TPM_RC_t rc;
   TPM2B_PUBLIC_t public;
   TPMS_AUTH_COMMAND_t authCommand = {0};
-  TPM2B_SENSITIVE_CREATE_t inSensitive = {0};
-  TPM2B_PUBLIC_t inPublic = {0};
-  TPM2B_DATA_t outsideInfo = {0};
-  TPML_PCR_SELECTION_t creationPcr = {0};
-  TPM2B_PUBLIC_t outPublic = {0};
-  TPM2B_CREATION_DATA_t creationData = {0};
-  TPM2B_DIGEST_t creationHash = {0};
-  TPMT_TK_CREATION_t creationTicket = {0};
-  TPM2B_NAME_t srkName = {0};
   TPM_HANDLE_t srkHandle;
 
   if (args->tpm2_srk != 0)
@@ -567,50 +559,11 @@ protect_tpm2_get_srk (protect_args_t *args, TPM_HANDLE_t *srk)
 	}
     }
 
-  /* Create SRK */
   authCommand.sessionHandle = TPM_RS_PW;
-  inPublic.publicArea.type = args->srk_type.type;
-  inPublic.publicArea.nameAlg = TPM_ALG_SHA256;
-  inPublic.publicArea.objectAttributes.restricted = 1;
-  inPublic.publicArea.objectAttributes.userWithAuth = 1;
-  inPublic.publicArea.objectAttributes.decrypt = 1;
-  inPublic.publicArea.objectAttributes.fixedTPM = 1;
-  inPublic.publicArea.objectAttributes.fixedParent = 1;
-  inPublic.publicArea.objectAttributes.sensitiveDataOrigin = 1;
-  inPublic.publicArea.objectAttributes.noDA = 1;
-
-  switch (args->srk_type.type)
+  ret = tpm2_protector_srk_get(args->srk_type, TPM_RH_OWNER, &srkHandle);
+  if (ret != GRUB_ERR_NONE)
     {
-    case TPM_ALG_RSA:
-      inPublic.publicArea.parameters.rsaDetail.symmetric.algorithm = TPM_ALG_AES;
-      inPublic.publicArea.parameters.rsaDetail.symmetric.keyBits.aes = 128;
-      inPublic.publicArea.parameters.rsaDetail.symmetric.mode.aes = TPM_ALG_CFB;
-      inPublic.publicArea.parameters.rsaDetail.scheme.scheme = TPM_ALG_NULL;
-      inPublic.publicArea.parameters.rsaDetail.keyBits = args->srk_type.detail.rsa_bits;
-      inPublic.publicArea.parameters.rsaDetail.exponent = 0;
-      break;
-
-    case TPM_ALG_ECC:
-      inPublic.publicArea.parameters.eccDetail.symmetric.algorithm = TPM_ALG_AES;
-      inPublic.publicArea.parameters.eccDetail.symmetric.keyBits.aes = 128;
-      inPublic.publicArea.parameters.eccDetail.symmetric.mode.aes = TPM_ALG_CFB;
-      inPublic.publicArea.parameters.eccDetail.scheme.scheme = TPM_ALG_NULL;
-      inPublic.publicArea.parameters.eccDetail.curveID = args->srk_type.detail.ecc_curve;
-      inPublic.publicArea.parameters.eccDetail.kdf.scheme = TPM_ALG_NULL;
-      break;
-
-    default:
-      return GRUB_ERR_BAD_ARGUMENT;
-    }
-
-  rc = grub_tpm2_createprimary (TPM_RH_OWNER, &authCommand, &inSensitive, &inPublic,
-			        &outsideInfo, &creationPcr, &srkHandle, &outPublic,
-			        &creationData, &creationHash, &creationTicket,
-			        &srkName, NULL);
-  if (rc != TPM_RC_SUCCESS)
-    {
-      fprintf (stderr, "Failed to create SRK (TPM2_CreatePrimary: 0x%x).\n", rc);
-      return GRUB_ERR_BAD_DEVICE;
+      return ret;
     }
 
   /* Persist SRK */
@@ -1274,6 +1227,7 @@ protect_tpm2_args_verify (protect_args_t *args)
 	{
 	  args->srk_type.type = TPM_ALG_ECC;
 	  args->srk_type.detail.ecc_curve = TPM_ECC_NIST_P256;
+	  args->srk_type.noDA = true;
 	}
 
       if (args->tpm2_bank == TPM_ALG_ERROR)

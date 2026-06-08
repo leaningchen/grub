@@ -1285,6 +1285,14 @@ module = {
 };
 
 module = {
+  name = base64;
+  common = lib/gnulib/base64.c;
+  common = lib/base64.c;
+  cflags = '$(CFLAGS_POSIX) $(CFLAGS_GNULIB)';
+  cppflags = '$(CPPFLAGS_POSIX) $(CPPFLAGS_GNULIB)';
+};
+
+module = {
   name = afsplitter;
   common = disk/AFSplitter.c;
 };
@@ -1297,7 +1305,6 @@ module = {
 module = {
   name = luks2;
   common = disk/luks2.c;
-  common = lib/gnulib/base64.c;
   cflags = '$(CFLAGS_POSIX) $(CFLAGS_GNULIB)';
   cppflags = '$(CPPFLAGS_POSIX) $(CPPFLAGS_GNULIB) -I$(srcdir)/lib/json';
 };
@@ -2714,6 +2721,7 @@ module = {
   name = tss2;
   common = lib/tss2/buffer.c;
   common = lib/tss2/tss2_mu.c;
+  common = lib/tss2/tss2_iesys.c;
   common = lib/tss2/tpm2_cmd.c;
   common = lib/tss2/tss2.c;
   efi = lib/efi/tcg2.c;
@@ -2731,11 +2739,13 @@ module = {
   common = commands/tpm2_key_protector/module.c;
   common = commands/tpm2_key_protector/tpm2key.c;
   common = commands/tpm2_key_protector/tpm2key_asn1_tab.c;
+  common = commands/tpm2_key_protector/tpm2srk.c;
+  common = commands/tpm2_key_protector/tpm2_luks2.c;
   /* The plaform support of tpm2_key_protector depends on the tcg2 implementation in tss2. */
   enable = efi;
   enable = emu;
   enable = powerpc_ieee1275;
-  cppflags = '-I$(srcdir)/lib/tss2 -I$(srcdir)/lib/libtasn1-grub';
+  cppflags = '$(CPPFLAGS_GNULIB) -I$(srcdir)/lib/tss2 -I$(srcdir)/lib/libtasn1-grub';
 };
 
 module = {
