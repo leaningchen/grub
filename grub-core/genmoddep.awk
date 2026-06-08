@@ -50,22 +50,19 @@ END {
   total_depcount = 0
 
   for (mod in modtab) {
+    sort_cmd = "sort -u > " mod ".deps"
     # Remove duplications.
     split(modtab[mod], depmods, " ");
-    for (depmod in uniqmods) {
-      delete uniqmods[depmod];
-    }
     for (i in depmods) {
       depmod = depmods[i];
       # Ignore kernel, as always loaded.
       if (depmod != "kernel" && depmod != mod)
-	uniqmods[depmod] = 1;
+	print depmod | sort_cmd
     }
+    close(sort_cmd)
     modlist = ""
     depcount[mod] = 0
-    n = asorti(uniqmods, w)
-    for (i = 1; i <= n; i++) {
-      depmod = w[i]
+    while (getline depmod < (mod ".deps") == 1) {
       modlist = modlist " " depmod;
       inverse_dependencies[depmod] = inverse_dependencies[depmod] " " mod
       depcount[mod]++
