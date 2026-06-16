@@ -1,0 +1,117 @@
+#! @BUILD_SHEBANG@
+set -e
+
+. "@builddir@/grub-core/modinfo.sh"
+
+# Verify rmmod handles autoloaded-but-unused modules without aborting.
+#
+# Regression test for the issue where grub_mini_cmd_rmmod refused to
+# unload only when grub_dl_ref_count > 1 and then called grub_dl_unref
+# unconditionally.  For a freshly autoloaded module that does not
+# self-ref in its GRUB_MOD_INIT, ref_count steady-states at 0 (per
+# grub-core/kern/dl.c grub_dl_load_file), so the `> 1` guard let it
+# through and the subsequent grub_dl_unref underflowed grub_uint64_t,
+# tripping grub_fatal("Module reference count underflow") and aborting
+# the GRUB session.
+
+# Some grub serial outputs line-wrap long messages at the firmware's
+# console width (e.g. EFI Serial IO on arm64-efi wraps at column 80
+# and eats the space at the break point), so long-string assertions
+# below normalise the captured output by flattening whitespace.  The
+# short "OKn" markers never wrap, so they keep their on-line anchors.
+flatten () {
+    printf '%s' "$1" | tr '\r\n\t' '   ' | tr -s ' '
+}
+
+# Test 1: rmmod on a ref_count == 0 autoloaded module must succeed
+# silently and continue execution.  `gzio` is registered as part of
+# the decompression chain at startup and does not self-ref in its
+# MOD_INIT, so its steady-state ref_count is 0.
+# Use lsmod to confirm gzio is present before rmmod-ing it: if the
+# rescue image ever stops autoloading gzio, Test 1 would silently
+# vacuously pass (the rmmod would emit "no such module" but `echo
+# OK1` still runs), masking the regression.
+out=$(echo 'lsmod; rmmod gzio; echo OK1' | @builddir@/grub-shell 2>&1)
+flat=$(flatten "$out")
+if ! echo "$flat" | grep -qE '(^| )gzio '; then
+    echo "FAIL: gzio not present in lsmod; Test 1 would not exercise"
+    echo "the ref_count==0 rmmod path.  Pick a different autoloaded"
+    echo "module that does not self-ref in its MOD_INIT."
+    echo "$out"
+    exit 1
+fi
+if echo "$flat" | grep -q 'no such module'; then
+    echo "FAIL: rmmod gzio reported 'no such module'; lsmod check"
+    echo "above should have caught this, but did not."
+    echo "$out"
+    exit 1
+fi
+if ! echo "$out" | grep -q '^OK1$'; then
+    echo "FAIL: rmmod on autoloaded ref_count==0 module did not run to completion"
+    echo "$out"
+    exit 1
+fi
+if echo "$flat" | grep -q 'Module reference count underflow'; then
+    echo "FAIL: rmmod on autoloaded ref_count==0 module hit underflow"
+    echo "$out"
+    exit 1
+fi
+
+# Test 2: rmmod on a referenced module must refuse, not abort.
+# `normal` is the canonical "self-refs in MOD_INIT but not persistent"
+# case: grub-core/normal/main.c GRUB_MOD_INIT does `grub_dl_ref (mod);`
+# with the explicit comment "Normal mode shouldn't be unloaded.", so
+# its steady-state ref_count == 1.  Old code (> 1 threshold) would
+# happily unref normal to 0 and unload it; new code refuses, which
+# matches normal's authored intent.
+out=$(echo 'rmmod normal; echo OK2' | @builddir@/grub-shell 2>&1)
+flat=$(flatten "$out")
+if ! echo "$out" | grep -q '^OK2$'; then
+    echo "FAIL: rmmod on referenced module aborted instead of erroring"
+    echo "$out"
+    exit 1
+fi
+if ! echo "$flat" | grep -q 'cannot unload referenced module'; then
+    echo "FAIL: expected 'cannot unload referenced module' refusal"
+    echo "$out"
+    exit 1
+fi
+
+# Test 3: rmmod on a name that does not match any module must error,
+# not abort.
+out=$(echo 'rmmod nosuchmodule42; echo OK3' | @builddir@/grub-shell 2>&1)
+flat=$(flatten "$out")
+if ! echo "$out" | grep -q '^OK3$'; then
+    echo "FAIL: rmmod on unknown module aborted instead of erroring"
+    echo "$out"
+    exit 1
+fi
+if ! echo "$flat" | grep -q 'no such module'; then
+    echo "FAIL: expected 'no such module' error"
+    echo "$out"
+    exit 1
+fi
+
+# Test 4: rmmod on a module another loaded module depends on must
+# refuse, preserving CVE-2020-25632's intent (introduced by
+# commit 7630ec5397).  `fshelp` is depended on by iso9660 (which
+# the rescue image's boot path uses), so its ref_count is > 0
+# from the dependency edge regardless of the > 1 vs > 0 threshold
+# question — the test pins down that the patch did not weaken
+# the dependency-refuse guarantee.
+out=$(echo 'rmmod fshelp; echo OK4' | @builddir@/grub-shell 2>&1)
+flat=$(flatten "$out")
+if ! echo "$out" | grep -q '^OK4$'; then
+    echo "FAIL: rmmod on dependency module aborted instead of erroring"
+    echo "$out"
+    exit 1
+fi
+if ! echo "$flat" | grep -q 'cannot unload referenced module'; then
+    echo "FAIL: expected 'cannot unload referenced module' refusal for"
+    echo "a module another loaded module depends on (CVE-2020-25632"
+    echo "regression check)"
+    echo "$out"
+    exit 1
+fi
+
+exit 0
