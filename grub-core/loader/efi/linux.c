@@ -473,6 +473,42 @@ grub_cmd_initrd (grub_command_t cmd __attribute__ ((unused)),
   return grub_errno;
 }
 
+#if !defined(__i386__) && !defined(__x86_64__)
+static grub_err_t
+get_fdt_bootargs (char **bootargs)
+{
+  grub_uint32_t len;
+  const char *prop;
+  void *fdt;
+  int node;
+
+  *bootargs = NULL;
+
+  fdt = grub_efi_get_firmware_fdt ();
+  if (!fdt)
+    return GRUB_ERR_NONE;
+
+  node = grub_fdt_find_subnode (fdt, 0, "chosen");
+  if (node < 0)
+    return GRUB_ERR_NONE;
+
+  prop = grub_fdt_get_prop (fdt, node, "bootargs", &len);
+  if (!prop || len == 0)
+    return GRUB_ERR_NONE;
+
+  *bootargs = grub_malloc (len + 1);
+  if (!*bootargs)
+    return grub_errno;
+
+  grub_memcpy (*bootargs, prop, len);
+  (*bootargs)[len] = '\0';
+
+  grub_dprintf ("linux", "firmware DT bootargs: '%s'\n", *bootargs);
+
+  return GRUB_ERR_NONE;
+}
+#endif
+
 static grub_err_t
 grub_cmd_linux (grub_command_t cmd __attribute__ ((unused)),
 		int argc, char *argv[])
@@ -554,6 +590,58 @@ fallback:
 
   grub_dprintf ("linux", "kernel @ %p\n", kernel_addr);
 
+#if !defined(__i386__) && !defined(__x86_64__)
+  /*
+  * If no kernel command line arguments are supplied: try to use the
+  * bootargs property from the /chosen node of the firmware device tree.
+  * Explicit arguments provided to GRUB always prevail.
+  */
+  if (argc == 1)
+  {
+    char *dt_bootargs = NULL;
+    grub_size_t dt_len = 0;
+    grub_size_t img_len = 0;
+
+    err = get_fdt_bootargs (&dt_bootargs);
+    if (err)
+      goto fail;
+    if (!dt_bootargs)
+      goto build_default_cmdline;
+
+    dt_len = grub_strlen (dt_bootargs);
+    img_len = grub_strlen (argv[0]);
+
+    cmdline_size = sizeof (LINUX_IMAGE) + dt_len + 1 + img_len;
+
+    linux_args = grub_malloc (cmdline_size);
+    if (!linux_args)
+    {
+        grub_free (dt_bootargs);
+        grub_error (GRUB_ERR_OUT_OF_MEMORY, N_("out of memory"));
+        goto fail;
+    }
+
+    grub_memcpy (linux_args, LINUX_IMAGE, sizeof (LINUX_IMAGE));
+    grub_memcpy (linux_args + sizeof (LINUX_IMAGE) - 1, argv[0], img_len);
+    linux_args[sizeof (LINUX_IMAGE) - 1 + img_len] = ' ';
+    grub_memcpy (linux_args + sizeof (LINUX_IMAGE) + img_len, dt_bootargs,
+                 dt_len + 1);
+
+    grub_dprintf ("linux", "using firmware DT bootargs '%s'\n", dt_bootargs);
+    err = grub_verify_string(linux_args + sizeof (LINUX_IMAGE) - 1,
+                             GRUB_VERIFY_KERNEL_CMDLINE);
+    if (err) {
+      grub_free (dt_bootargs);
+      goto fail;
+    }
+
+    grub_free (dt_bootargs);
+
+    goto end;
+  }
+
+build_default_cmdline:
+#endif
   cmdline_size = grub_loader_cmdline_size (argc, argv) + sizeof (LINUX_IMAGE);
   linux_args = grub_malloc (cmdline_size);
   if (!linux_args)
@@ -563,12 +651,15 @@ fallback:
     }
   grub_memcpy (linux_args, LINUX_IMAGE, sizeof (LINUX_IMAGE));
   err = grub_create_loader_cmdline (argc, argv,
-				    linux_args + sizeof (LINUX_IMAGE) - 1,
-				    cmdline_size,
-				    GRUB_VERIFY_KERNEL_CMDLINE);
+            linux_args + sizeof (LINUX_IMAGE) - 1,
+            cmdline_size,
+            GRUB_VERIFY_KERNEL_CMDLINE);
   if (err)
     goto fail;
 
+#if !defined(__i386__) && !defined(__x86_64__)
+end:
+#endif
   if (grub_errno == GRUB_ERR_NONE)
     {
       grub_loader_set (grub_linux_boot, grub_linux_unload, 0);
@@ -594,7 +685,6 @@ fail:
 
   return grub_errno;
 }
-
 
 static grub_command_t cmd_linux, cmd_initrd;
 
