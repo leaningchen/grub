@@ -144,10 +144,19 @@ grub_mini_cmd_rmmod (struct grub_command *cmd __attribute__ ((unused)),
   if (grub_dl_is_persistent (mod))
     return grub_error (GRUB_ERR_BAD_ARGUMENT, "cannot unload persistent module");
 
-  if (grub_dl_ref_count (mod) > 1)
-    return grub_error (GRUB_ERR_BAD_ARGUMENT, "cannot unload referenced module");
+  /*
+   * "In use" is ref_count > 0, not > 1: per grub-core/kern/dl.c, a
+   * freshly autoloaded module that does not self-ref in its GRUB_MOD_INIT
+   * steady-states at ref_count == 0 because grub_dl_load_file releases
+   * the load-time ref after init returns.  No grub_dl_unref is needed
+   * here: at this point we know the module holds no references, so we
+   * go straight to grub_dl_unload, which itself refuses to free a
+   * module with ref_count > 0.
+   */
+  if (grub_dl_ref_count (mod) > 0)
+    return grub_error (GRUB_ERR_STILL_REFERENCED,
+		       N_("cannot unload referenced module"));
 
-  grub_dl_unref (mod);
   grub_dl_unload (mod);
 
   return 0;
